@@ -11,8 +11,10 @@ document.addEventListener("DOMContentLoaded", function() {
     const images = document.querySelectorAll("img[data-url]");
     images.forEach(img => {
         const dataUrl = img.getAttribute("data-url");
-        fetch('/wp-json/epvp/v1/request-image/', {
+        fetch(epvpData.restUrl + 'request-image/', {
             method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': epvpData.nonce },
             body: JSON.stringify({ data_url: dataUrl }),
         })
         .then(response => response.json())
@@ -24,7 +26,10 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 
 function checkImageStatus(taskId, imgElement) {
-    fetch(`/wp-json/epvp/v1/check-image/${taskId}`)
+    fetch(epvpData.restUrl + 'check-image/' + taskId, {
+        credentials: 'same-origin',
+        headers: { 'X-WP-Nonce': epvpData.nonce },
+    })
     .then(response => response.json())
     .then(data => {
         if (data.status === 'completed') {

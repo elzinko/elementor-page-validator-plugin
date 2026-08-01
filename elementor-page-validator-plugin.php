@@ -50,6 +50,11 @@ add_action('admin_menu', 'add_menu_and_submenu_page_validator');
 
 function enqueue_screenshots_script() {
     wp_enqueue_script('screenshots', plugin_dir_url(__FILE__) . 'assets/js/screenshots.js', array('jquery'), '1.0', true);
+    // Give the admin script a REST nonce so its authenticated calls pass permission_callback.
+    wp_localize_script('screenshots', 'epvpData', array(
+        'restUrl' => esc_url_raw(rest_url('epvp/v1/')),
+        'nonce'   => wp_create_nonce('wp_rest'),
+    ));
 }
 
 add_action('admin_enqueue_scripts', 'enqueue_screenshots_script');
@@ -64,9 +69,10 @@ function add_menu_and_submenu_page_validator() {
 function request_image($request) {
     $body = $request->get_body();
     $params = json_decode($body, true);
-    $data_url = isset($params['data_url']) ? $params['data_url'] : null;
+    $data_url = isset($params['data_url']) ? esc_url_raw($params['data_url']) : null;
 
-    if ($data_url) {
+    // SSRF guard: only http(s) URLs WordPress considers safe (blocks private/loopback hosts).
+    if ($data_url && wp_http_validate_url($data_url)) {
         $task_id = uniqid();
         
         // Lancez le téléchargement de l'image ici (peut-être de manière asynchrone)
@@ -78,7 +84,7 @@ function request_image($request) {
 
         return new WP_REST_Response(['task_id' => $task_id], 200);
     } else {
-        return new WP_REST_Response(['error' => 'data_url is missing'], 400);
+        return new WP_REST_Response(['error' => 'data_url is missing or invalid'], 400);
     }
 }
 
@@ -87,8 +93,12 @@ function request_image($request) {
 add_action('download_image_event', 'download_image', 10, 2);
 
 function download_image($task_id, $data_url) {
-    // Utilisez wp_remote_get pour télécharger l'image
-    $response = wp_remote_get($data_url);
+    // Re-validate (defense in depth) and use the SSRF-safe HTTP API.
+    if (!wp_http_validate_url($data_url)) {
+        update_option('image_status_' . $task_id, 'failed');
+        return;
+    }
+    $response = wp_safe_remote_get($data_url);
     if (is_wp_error($response)) {
         // Gérer l'erreur
         update_option('image_status_' . $task_id, 'failed');
@@ -134,10 +144,16 @@ function check_image($request) {
     }
 }
 
+// Admin-only: these routes fetch arbitrary URLs server-side and write attachments.
+function epvp_require_admin() {
+    return current_user_can('manage_options');
+}
+
 add_action('rest_api_init', function () {
     register_rest_route('epvp/v1', '/request-image/', array(
         'methods' => 'POST',
         'callback' => 'request_image',
+        'permission_callback' => 'epvp_require_admin',
     ));
 });
 
@@ -146,6 +162,7 @@ add_action('rest_api_init', function () {
     register_rest_route('epvp/v1', '/check-image/(?P<task_id>\w+)', array(
         'methods' => 'GET',
         'callback' => 'check_image',
+        'permission_callback' => 'epvp_require_admin',
     ));
 });
 
