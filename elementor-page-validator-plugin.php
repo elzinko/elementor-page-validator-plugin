@@ -205,6 +205,10 @@ function build_test_link() {
 function show_page_validator_settings() {
     // Handle form submission for settings
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        // CSRF : exige un nonce valide (posé par wp_nonce_field dans le formulaire)
+        // avant tout update_option — sinon un POST forgé cross-site (admin connecté)
+        // pourrait réécrire snapshot_api / default_screenshot_url et les credentials.
+        check_admin_referer('epv_save_settings');
         if (isset($_POST['snapshot_api'])) {
             update_option('snapshot_api', sanitize_text_field($_POST['snapshot_api']));
         }
@@ -251,6 +255,7 @@ function show_page_validator_settings() {
     echo '<div class="wrap">';
     echo '<h1>Settings</h1>';
     echo '<form method="post">';
+    wp_nonce_field('epv_save_settings');
     echo '<label for="snapshot_api">Snapshot API : </label>';
     echo '<input type="text" size="50" id="snapshot_api" name="snapshot_api" value="' . esc_attr($snapshot_api) . '"><br><br>';
     echo '<label for="website_url">Website URL : </label>';
