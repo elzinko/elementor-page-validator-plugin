@@ -286,7 +286,8 @@ function show_page_validator_settings() {
     echo '<label for="force_update">Force Update</label></>';
     echo '</div>';
     echo '<br>';
-    echo '<label id="testLinkLabel">Test Link : ' . build_test_link() . '</label>';
+    // Mask the basic-auth password and escape the output (the JS mirror already masks it).
+    echo '<label id="testLinkLabel">Test Link : ' . esc_html(preg_replace('#(://[^:@/]+):[^@]*@#', '$1:****@', build_test_link())) . '</label>';
     echo '<br>';
     echo '<br>';
     echo '<input type="submit" value="Save">';
@@ -511,15 +512,25 @@ function show_page_validator_plugin() {
     
     // Handle form submission
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        if (isset($_POST['valider'])) {
+        // CSRF: require the nonce posted by wp_nonce_field in the form below.
+        check_admin_referer('epv_validate_pages');
+        if (isset($_POST['valider']) && is_array($_POST['valider'])) {
             foreach ($_POST['valider'] as $page_id) {
-                update_post_meta($page_id, 'is_validated', 'true');
+                $page_id = intval($page_id);
+                // Sanitize the ID and require edit rights on that specific post,
+                // so a forged/crafted request can't flip is_validated on arbitrary posts.
+                if ($page_id > 0 && current_user_can('edit_post', $page_id)) {
+                    update_post_meta($page_id, 'is_validated', 'true');
+                }
             }
         }
 
-        if (isset($_POST['valider_section'])) {
+        if (isset($_POST['valider_section']) && is_array($_POST['valider_section'])) {
             foreach ($_POST['valider_section'] as $section_id) {
-                update_post_meta($section_id, 'is_validated', 'true');
+                $section_id = intval($section_id);
+                if ($section_id > 0 && current_user_can('edit_post', $section_id)) {
+                    update_post_meta($section_id, 'is_validated', 'true');
+                }
             }
         }
     }
@@ -536,6 +547,7 @@ function show_page_validator_plugin() {
     echo '<div class="wrap">';
     echo '<h1>Validation des éléments Elementor</h1>';
     echo '<form method="post">';
+    wp_nonce_field('epv_validate_pages');
     echo '<table class="wp-list-table widefat fixed striped">';
     echo '<thead>
         <tr>
